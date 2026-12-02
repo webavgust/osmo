@@ -42,7 +42,7 @@
             </tr>
             <tr class="fw-bolder">
                 @foreach($data['columns'] as $column)
-                    <th @class(["py-1", "bl" => $quarter_start($column, $loop)])>{{ $column }}</th>
+                    <th @class(["py-1 month", "bl" => $quarter_start($column, $loop)])>{{ $column }}</th>
                 @endforeach
             </tr>
             </thead>
@@ -152,4 +152,6 @@
 <style>
     div[report='tbl_country_status_partner__month'] td[group='1'] { background: #f4f6ff; }
     div[report='tbl_country_status_partner__month'] .bl { border-left: 2px solid #AAA; }
+    /* месяцы одной ширины: свободное место таблицы уходит в колонки партнёра и клиента */
+    div[report='tbl_country_status_partner__month'] th.month { width: 90px; min-width: 90px; max-width: 90px; }
 </style>
