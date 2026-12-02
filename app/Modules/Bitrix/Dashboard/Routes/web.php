@@ -24,6 +24,7 @@ Route::group(['prefix' => 'dashboard', 'middleware' => []], function () {
         Route::get('/country_status_quarter/{r1}/{r2}/{column}', [\App\Modules\Bitrix\Dashboard\Controllers\DashboardBoxController::class, 'country_status_quarter'])->name('dashboard.box.country_status_quarter');
         Route::get('/manager_status_quarter/{r1}/{r2}/{column}', [\App\Modules\Bitrix\Dashboard\Controllers\DashboardBoxController::class, 'manager_status_quarter'])->name('dashboard.box.manager_status_quarter');
         Route::get('/country_status_month/{r1}/{r2}/{column}', [\App\Modules\Bitrix\Dashboard\Controllers\DashboardBoxController::class, 'country_status_month'])->name('dashboard.box.country_status_month');
+        Route::get('/country_status_partner_month/{r1}/{r2}/{r3}/{r4}/{column}', [\App\Modules\Bitrix\Dashboard\Controllers\DashboardBoxController::class, 'country_status_partner_month'])->name('dashboard.box.country_status_partner_month');
         Route::get('/status_country_month/{r1}/{r2}/{column}', [\App\Modules\Bitrix\Dashboard\Controllers\DashboardBoxController::class, 'status_country_month'])->name('dashboard.box.status_country_month');
 
         // продление лицензий (виджет дашборда)

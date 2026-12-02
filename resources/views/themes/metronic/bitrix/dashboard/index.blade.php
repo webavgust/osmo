@@ -108,6 +108,22 @@
             </div>
         </div>
 
+        {{-- 3–4 кварталы 2027: страна → статус → партнёр → клиент помесячно, во всю ширину --}}
+        <div class="row g-4 mt-4">
+            <div class="col-12">
+                <div class="card">
+                    <div class="card-header min-h-auto pt-5 pb-0 border-bottom d-flex justify-content-between align-items-center">
+                        <h4 class="mb-5">
+                            <span class="card-label fw-bold text-gray-900">3–4 квартал 2027</span>
+                        </h4>
+                    </div>
+                    <div class="card-body p-0 overflow-auto">
+                        <x-bitrix.dashboard.tbl_country_status_partner__month/>
+                    </div>
+                </div>
+            </div>
+        </div>
+
     </div>
 @endsection
 

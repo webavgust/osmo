@@ -90,6 +90,17 @@ class ReportDownloadController extends Controller
         return Storage::download($filename);
     }
 
+    /**
+     * Выгрузка «Страна → статус → партнёр → клиент» за 3–4 кварталы 2027 (patch v52)
+     *
+     * @param string|null $mode pdf | excel
+     */
+    public function tbl_country_status_partner__month(string $mode = null)
+    {
+        $filename = ReportDownloadService::tbl_country_status_partner__month($mode);
+        return Storage::download($filename);
+    }
+
     public function tbl_status_country__month(string $mode = null)
     {
         $filename = ReportDownloadService::tbl_status_country__month($mode);

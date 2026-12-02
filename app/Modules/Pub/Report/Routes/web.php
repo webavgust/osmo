@@ -24,6 +24,7 @@ Route::group(['prefix' => 'report'], function () {
         Route::get('/tbl_manager_status__quarter/{mode}', [\App\Modules\Pub\Report\Controllers\ReportDownloadController::class, 'tbl_manager_status__quarter'])->name('report-download.tbl_manager_status__quarter');
 
         Route::get('/tbl_country_status__month/{mode}', [\App\Modules\Pub\Report\Controllers\ReportDownloadController::class, 'tbl_country_status__month'])->name('report-download.tbl_country_status__month');
+        Route::get('/tbl_country_status_partner__month/{mode}', [\App\Modules\Pub\Report\Controllers\ReportDownloadController::class, 'tbl_country_status_partner__month'])->name('report-download.tbl_country_status_partner__month');
         Route::get('/tbl_status_country__month/{mode}', [\App\Modules\Pub\Report\Controllers\ReportDownloadController::class, 'tbl_status_country__month'])->name('report-download.tbl_status_country__month');
     });
 

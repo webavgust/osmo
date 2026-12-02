@@ -285,6 +285,55 @@ class DashboardBoxController extends Controller
         ]);
     }
 
+    /**
+     * Попап со сделками ячейки таблицы «Страна → статус → партнёр → клиент» за 3–4 кварталы 2027
+     *
+     * @param string $r1 страна (base64, «/» → «_») или all
+     * @param string $r2 статус или all
+     * @param string $r3 партнёр или all
+     * @param string $r4 клиент или all
+     * @param string $column месяц («07») или all
+     * @return \Illuminate\Contracts\View\View
+     */
+    public function country_status_partner_month(string $r1, string $r2, string $r3, string $r4, string $column)
+    {
+        $decode = fn($v) => $v !== 'all' ? base64_decode(Str::replace("_", "/", $v)) : $v;
+        [$r1, $r2, $r3, $r4, $column] = array_map($decode, [$r1, $r2, $r3, $r4, $column]);
+
+        $currency_slug = Cache::get('dashboard_currency') ?? "RUB";
+        $currencies = CurrencyRepository::getAll();
+        $rates = CurrencyRepository::getRates(['date' => now(), 'returnFull' => true]);
+
+        $service = new DashboardDataService();
+        $data = $service->country_status_partner_month();
+
+        $deals = collect();
+        foreach ($data['matrix'] as $country => $by_status) {
+            if ($r1 !== 'all' && $r1 !== (string) $country) continue;
+            foreach ($by_status as $status => $by_partner) {
+                if ($r2 !== 'all' && $r2 !== (string) $status) continue;
+                foreach ($by_partner as $partner => $by_client) {
+                    if ($r3 !== 'all' && $r3 !== (string) $partner) continue;
+                    foreach ($by_client as $client => $by_month) {
+                        if ($r4 !== 'all' && $r4 !== (string) $client) continue;
+                        foreach ($by_month as $month => $cell) {
+                            if ($column !== 'all' && (string) $column !== (string) $month) continue;
+                            $deals = $deals->merge($cell['deals']);
+                        }
+                    }
+                }
+            }
+        }
+
+        return View::make('bitrix.dashboard.box.industry_name', [
+            'title' => 'Вывод сделок',
+            'currency_slug' => $currency_slug,
+            'currencies' => $currencies,
+            'rates' => $rates,
+            'deals' => $deals->sortBy('title'),
+        ]);
+    }
+
     public function status_country_month(string $r1, string $r2, string $column)
     {
         $r1 = $r1 !== 'all' ? base64_decode(Str::replace("_", "/", $r1)) : $r1;

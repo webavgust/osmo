@@ -8,6 +8,7 @@ use App\Modules\Pub\Contract\Models\ContractType;
 use App\Modules\Pub\Currency\Repository\CurrencyRepository;
 use App\Modules\Pub\User\Repositories\UserRepository;
 use App\View\Components\Bitrix\Dashboard\TblCountryStatusMonth;
+use App\View\Components\Bitrix\Dashboard\TblCountryStatusPartnerMonth;
 use App\View\Components\Bitrix\Dashboard\TblCountryStatusQuarter;
 use App\View\Components\Bitrix\Dashboard\TblIndustryName;
 use App\View\Components\Bitrix\Dashboard\TblManagerStatusQuarter;
@@ -1711,6 +1712,174 @@ class ReportDownloadService
         }
     }
 
+    /**
+     * Выгрузка таблицы «Страна → статус → партнёр → клиент» помесячно за 3–4 кварталы 2027 (patch v52)
+     *
+     * @param string|null $mode pdf — PDF (A3 альбомная), иначе Excel
+     * @return string путь файла в Storage
+     */
+    public static function tbl_country_status_partner__month(string $mode = null)
+    {
+        if ($mode === 'pdf') {
+            $view = (new TblCountryStatusPartnerMonth())->render();
+            $htmlFinal = view('layouts.layout_pdf', ['html' => $view->render()])->render();
 
+            $snappy = app('snappy.pdf');
+            $snappy->setBinary(config('snappy.pdf.binary'));
+            $snappy->setTemporaryFolder(storage_path('temp'));
+            $snappy->setOption('enable-local-file-access', true);
+            $snappy->setOption('page-size', 'A3');
+            $snappy->setOption('orientation', 'Landscape');
+            foreach (['margin-top', 'margin-right', 'margin-bottom', 'margin-left'] as $margin) {
+                $snappy->setOption($margin, '10mm');
+            }
+            $snappy->setOption('encoding', 'utf-8');
 
+            $filename = 'temp/tbl-country-status-partner-month-' . date('Ymd-His') . '.pdf';
+            Storage::put($filename, $snappy->getOutputFromHtml($htmlFinal));
+
+            return $filename;
+        }
+
+        $data = DashboardDataService::shared()->country_status_partner_month();
+        $columns = $data['columns'];
+        $currency = Cache::get('dashboard_currency') ?? "RUB";
+
+        $spreadsheet = new \PhpOffice\PhpSpreadsheet\Spreadsheet();
+        $sheet = $spreadsheet->getActiveSheet();
+        $sheet->setTitle('Q' . implode('-Q', $data['quarters']) . ' ' . $data['year']);
+
+        // колонки: A страна, B статус, C партнёр, D клиент, E… месяцы, последняя — итого
+        $col = fn(int $i) => \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($i);
+        $first_month = 5;
+        $total_col = $first_month + count($columns);
+        $last = $col($total_col);
+
+        $sheet->setCellValue('A1', 'Страны, статусы, партнёры и клиенты помесячно — '
+            . implode(' и ', $data['quarters']) . ' квартал ' . $data['year'] . ', ' . $currency);
+        $sheet->mergeCells("A1:{$last}1");
+        $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
+
+        // шапка в две строки: кварталы над месяцами
+        foreach (['Страна', 'Статус', 'Партнёр', 'Клиент'] as $i => $label) {
+            $sheet->setCellValue($col($i + 1) . '3', $label);
+            $sheet->mergeCells($col($i + 1) . '3:' . $col($i + 1) . '4');
+        }
+        foreach ($data['quarters'] as $qi => $q) {
+            $from = $col($first_month + $qi * 3);
+            $sheet->setCellValue($from . '3', $q . ' квартал ' . $data['year']);
+            $sheet->mergeCells($from . '3:' . $col($first_month + $qi * 3 + 2) . '3');
+        }
+        foreach ($columns as $i => $column) {
+            $sheet->setCellValueExplicit($col($first_month + $i) . '4', $column, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        }
+        $sheet->setCellValue($last . '3', 'Итого');
+        $sheet->mergeCells("{$last}3:{$last}4");
+        $sheet->getStyle("A3:{$last}4")->applyFromArray([
+            'font' => ['bold' => true],
+            'alignment' => [
+                'horizontal' => \PhpOffice\PhpSpreadsheet\Style\Alignment::HORIZONTAL_CENTER,
+                'vertical' => \PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_CENTER,
+            ],
+            'fill' => ['fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID, 'startColor' => ['argb' => 'FFDAE9F8']],
+        ]);
+
+        $line = 5;
+        $column_total = array_fill_keys($columns, 0);
+        $subtotal_lines = [];
+
+        // объединить ячейку уровня по высоте группы
+        $merge = function (string $letter, int $from, int $to) use ($sheet) {
+            if ($to > $from) $sheet->mergeCells("{$letter}{$from}:{$letter}{$to}");
+        };
+
+        foreach ($data['matrix'] as $country => $by_status) {
+            $country_from = $line;
+            $subtotal = array_fill_keys($columns, 0);
+            $sheet->setCellValue("A{$line}", $country);
+
+            foreach ($by_status as $status => $by_partner) {
+                $status_from = $line;
+                $sheet->setCellValue("B{$line}", $status);
+
+                foreach ($by_partner as $partner => $by_client) {
+                    $partner_from = $line;
+                    $sheet->setCellValue("C{$line}", $partner);
+
+                    foreach ($by_client as $client => $by_month) {
+                        $sheet->setCellValue("D{$line}", $client);
+                        $row_total = 0;
+                        foreach ($columns as $i => $column) {
+                            if (empty($by_month[$column])) continue;
+                            $amount = round($by_month[$column]['amount']);
+                            $sheet->setCellValue($col($first_month + $i) . $line, $amount);
+                            $row_total += $amount;
+                            $subtotal[$column] += $amount;
+                            $column_total[$column] += $amount;
+                        }
+                        $sheet->setCellValue($last . $line, $row_total);
+                        $line++;
+                    }
+                    $merge('C', $partner_from, $line - 1);
+                }
+                $merge('B', $status_from, $line - 1);
+            }
+
+            // строка «Итого по стране» — если у страны больше одной строки, как на странице
+            if ($line - $country_from > 1) {
+                $sheet->setCellValue("B{$line}", 'Итого по стране');
+                $sheet->mergeCells("B{$line}:D{$line}");
+                foreach ($columns as $i => $column) {
+                    if ($subtotal[$column] > 0) $sheet->setCellValue($col($first_month + $i) . $line, $subtotal[$column]);
+                }
+                $sheet->setCellValue($last . $line, array_sum($subtotal));
+                $subtotal_lines[] = $line;
+                $line++;
+            }
+            $merge('A', $country_from, $line - 1);
+        }
+
+        // общий итог по месяцам
+        $sheet->setCellValue("A{$line}", 'Итого');
+        $sheet->mergeCells("A{$line}:D{$line}");
+        foreach ($columns as $i => $column) {
+            $sheet->setCellValue($col($first_month + $i) . $line, $column_total[$column]);
+        }
+        $sheet->setCellValue($last . $line, array_sum($column_total));
+
+        // оформление
+        $sheet->getStyle("A3:{$last}{$line}")->getBorders()->getAllBorders()
+            ->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN);
+        $sheet->getStyle("A5:D{$line}")->getAlignment()
+            ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_TOP)->setWrapText(true);
+        $sheet->getStyle("A5:B{$line}")->getFont()->setBold(true);
+        $sheet->getStyle($col($first_month) . "5:{$last}{$line}")->getNumberFormat()->setFormatCode('#,##0;-#,##0;');
+        foreach ($subtotal_lines as $sub) {
+            $sheet->getStyle("B{$sub}:{$last}{$sub}")->applyFromArray([
+                'font' => ['bold' => true],
+                'fill' => ['fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID, 'startColor' => ['argb' => 'FFE1F0FF']],
+            ]);
+        }
+        $grey = ['fillType' => \PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID, 'startColor' => ['argb' => 'FFEEEEEE']];
+        $sheet->getStyle("{$last}5:{$last}{$line}")->applyFromArray(['font' => ['bold' => true], 'fill' => $grey]);
+        $sheet->getStyle("A{$line}:{$last}{$line}")->applyFromArray(['font' => ['bold' => true], 'fill' => $grey]);
+
+        foreach (['A' => 16, 'B' => 22, 'C' => 30, 'D' => 40] as $letter => $width) {
+            $sheet->getColumnDimension($letter)->setWidth($width);
+        }
+        for ($i = $first_month; $i <= $total_col; $i++) {
+            $sheet->getColumnDimension($col($i))->setWidth(14);
+        }
+        $sheet->freezePane('E5');
+
+        // как в соседних выгрузках: перевод строки, накопленный в буфере, иначе попадёт перед файлом и Excel его не откроет
+        if (ob_get_length()) {
+            ob_end_clean();
+        }
+
+        $filename = 'temp/tbl-country-status-partner-month-' . date('Ymd-His') . '.xlsx';
+        \PhpOffice\PhpSpreadsheet\IOFactory::createWriter($spreadsheet, 'Xlsx')->save(Storage::path($filename));
+
+        return $filename;
+    }
 }

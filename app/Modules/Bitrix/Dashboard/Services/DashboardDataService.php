@@ -476,6 +476,73 @@ class DashboardDataService
 
         return ['matrix' => $matrix, 'columns' => $columns];
     }
+    /**
+     * Суммы сделок: страна → статус → партнёр → клиент → плановый месяц за выбранные кварталы года.
+     *
+     * Партнёр — компания сделки в Битриксе, клиент — конечный заказчик (текстовое поле сделки).
+     * Сделка попадает в месяц, если её плановый квартал и плановый месяц лежат в периоде.
+     *
+     * @param int $year год периода
+     * @param array $quarters номера кварталов, по порядку
+     * @return array ['matrix' => Collection, 'columns' => ['07', …, '12'], 'year' => 2027, 'quarters' => [3, 4]]
+     */
+    public function country_status_partner_month(int $year = 2027, array $quarters = [3, 4])
+    {
+        $deals = $this->withoutExcluded(CrmDeal::all());
+        $deals = $this->scopeStatuses($deals);
+        $deals = $this->deals_convert_currency($deals);
+
+        $deals->filter(fn($deal) => $deal->opportunity_RUB)->load(['crm_company.companyUf', 'dealUf']);
+
+        // колонки — месяцы выбранных кварталов, ключ квартала в формате поля Битрикса («2027q3»)
+        $columns = [];
+        $quarter_keys = [];
+        foreach ($quarters as $q) {
+            $quarter_keys[] = $year . 'q' . $q;
+            for ($m = ($q - 1) * 3 + 1; $m <= $q * 3; $m++) {
+                $columns[] = sprintf('%02d', $m);
+            }
+        }
+
+        $customer_field = \App\Modules\Bitrix\CrmDeal\Services\CrmDealRegistryService::ufCustomer();
+
+        $matrix = [];
+        foreach ($deals as $deal) {
+            if (!$deal->opportunity_RUB) continue;
+
+            $quarter = $deal->dealUf?->uf_crm_1722255711522;
+            $month = $deal->dealUf?->uf_crm_1736778153503;
+            if (!in_array($quarter, $quarter_keys, true)) continue;
+            if (!in_array($month, $columns, true)) continue;
+            // месяц должен лежать в квартале сделки: «2027q3» + «11» — ошибка ввода, не ноябрь 2027
+            if ((int) ceil((int) $month / 3) !== (int) substr($quarter, -1)) continue;
+
+            $country = $deal->crm_company?->companyUf?->uf_crm_1719404976291 ?: "Неизвестно";
+            $status = $deal->stage_name;
+            $partner = trim((string) $deal->crm_company?->title) ?: "Не указан";
+            $client = trim((string) $deal->dealUf?->{$customer_field}) ?: "Не указан";
+
+            $matrix[$country][$status][$partner][$client][$month] ??= ['deals' => [], 'amount' => 0];
+            $matrix[$country][$status][$partner][$client][$month]['deals'][] = $deal;
+            $matrix[$country][$status][$partner][$client][$month]['amount'] += $deal->opportunity_RUB;
+        }
+
+        // сортировка по всем уровням, чтобы строки шли по алфавиту
+        ksort($matrix);
+        foreach ($matrix as &$by_status) {
+            ksort($by_status);
+            foreach ($by_status as &$by_partner) {
+                ksort($by_partner);
+                foreach ($by_partner as &$by_client) ksort($by_client);
+                unset($by_client);
+            }
+            unset($by_partner);
+        }
+        unset($by_status);
+
+        return ['matrix' => collect($matrix), 'columns' => $columns, 'year' => $year, 'quarters' => $quarters];
+    }
+
     public function status_country_month()
     {
         // получим все deals
