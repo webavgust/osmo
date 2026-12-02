@@ -305,7 +305,7 @@ class DashboardBoxController extends Controller
         $rates = CurrencyRepository::getRates(['date' => now(), 'returnFull' => true]);
 
         $service = new DashboardDataService();
-        $data = $service->country_status_partner_month();
+        $data = $service->country_status_partner_month(unknown: request()->boolean('unknown'));
 
         $deals = collect();
         foreach ($data['matrix'] as $country => $by_status) {
@@ -331,6 +331,8 @@ class DashboardBoxController extends Controller
             'currencies' => $currencies,
             'rates' => $rates,
             'deals' => $deals->sortBy('title'),
+            // «Показать неизвестные»: клиент с нулевыми сделками кликается ради списка этих сделок
+            'show_zero' => $data['unknown'],
         ]);
     }
 

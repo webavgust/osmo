@@ -1,13 +1,18 @@
 @php
+    // «Показать неизвестные»: попапы и выгрузки берут те же сделки, что на экране
+    $unknown_query = $data['unknown'] ? ['unknown' => 1] : [];
+
     // ссылка на попап со сделками: значения кодируются так же, как в «Страны и статусы помесячно»
     $enc = fn($v) => $v === 'all' ? 'all' : \Illuminate\Support\Str::replace("/", "_", base64_encode((string) $v));
     $cell_href = fn($country, $status, $partner, $client, $column) => route('dashboard.box.country_status_partner_month', [
         'r1' => $enc($country), 'r2' => $enc($status), 'r3' => $enc($partner), 'r4' => $enc($client), 'column' => $enc($column),
-    ]);
+    ] + $unknown_query);
     $money = fn($v) => tools()->cost_normalize(round($v), mode: 'M', precision: 2);
     $quarter_start = fn($column, $loop) => in_array($column, ['01', '04', '07', '10']) && $loop->iteration > 1;
 
-    $column_total = array_fill_keys($data['columns'], 0);
+    // ключ сделок без планового месяца — их суммы только в «Итого» строки, страны и таблицы
+    $none = \App\Modules\Bitrix\Dashboard\Services\DashboardDataService::UNKNOWN_COLUMN;
+    $column_total = array_fill_keys([...$data['columns'], $none], 0);
 @endphp
 <div class="card mb-0 border-0" report="tbl_country_status_partner__month">
     <div class="border-bottom title-part-padding d-flex justify-content-between align-items-center">
@@ -18,10 +23,10 @@
 
         <div class="d-flex d-print-none">
             <div class="reports ms-3 d-flex align-items-center">
-                <a href="{{ route('report-download.tbl_country_status_partner__month', ['mode' => 'pdf']) }}" class="ms-2">
+                <a href="{{ route('report-download.tbl_country_status_partner__month', ['mode' => 'pdf'] + $unknown_query) }}" class="ms-2">
                     <x-ui.icon.regular icon="fa-file-pdf" class="ms-2 text-danger fs-1"></x-ui.icon.regular>
                 </a>
-                <a href="{{ route('report-download.tbl_country_status_partner__month', ['mode' => 'excel']) }}" class="ms-2">
+                <a href="{{ route('report-download.tbl_country_status_partner__month', ['mode' => 'excel'] + $unknown_query) }}" class="ms-2">
                     <x-ui.icon.regular icon="fa-file-excel" class="ms-2 text-success fs-1"></x-ui.icon.regular>
                 </a>
             </div>
@@ -67,10 +72,17 @@
                         }
                     }
                     $has_subtotal = count($rows) > 1;
-                    $subtotal = array_fill_keys($data['columns'], 0);
+                    $subtotal = array_fill_keys([...$data['columns'], $none], 0);
                 @endphp
                 @foreach($rows as $row)
-                    @php $row_total = 0; @endphp
+                    @php
+                        $row_total = 0;
+                        if (!empty($row['months'][$none])) {
+                            $row_total += $row['months'][$none]['amount'];
+                            $subtotal[$none] += $row['months'][$none]['amount'];
+                            $column_total[$none] += $row['months'][$none]['amount'];
+                        }
+                    @endphp
                     <tr>
                         @if($loop->first)
                             <td class="text-start py-1 fw-bolder" rowspan="{{ count($rows) + ($has_subtotal ? 1 : 0) }}">{{ $country }}</td>

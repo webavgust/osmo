@@ -26,6 +26,12 @@ class DashboardDataService
         195 => 'Wei Wei',
     ];
 
+    /** Стадии, которые «показать неизвестные» добавляет с нулевой суммой и без плановой даты (запрос владельца 02.12.2026) */
+    public const UNKNOWN_STAGES = ['Lead', 'Research', 'Presentation'];
+
+    /** Ключ ячейки матрицы для сделок без планового месяца: такие суммы идут только в «Итого» */
+    public const UNKNOWN_COLUMN = 'none';
+
     private $deals;
 
     /** Убирать ли сделки EXCLUDED_MANAGERS (patch v40): только для страницы воронки и её выгрузок */
@@ -482,17 +488,24 @@ class DashboardDataService
      * Партнёр — компания сделки в Битриксе, клиент — конечный заказчик (текстовое поле сделки).
      * Сделка попадает в месяц, если её плановый квартал и плановый месяц лежат в периоде.
      *
+     * Режим «показать неизвестные» ($unknown): сделки UNKNOWN_STAGES попадают и с нулевой суммой, и без плановой
+     * даты (квартал пуст или «не выбрано») — такие лежат в ячейке UNKNOWN_COLUMN и видны только в «Итого».
+     *
      * @param int $year год периода
      * @param array $quarters номера кварталов, по порядку
-     * @return array ['matrix' => Collection, 'columns' => ['07', …, '12'], 'year' => 2027, 'quarters' => [3, 4]]
+     * @param bool $unknown показать неизвестные
+     * @return array ['matrix' => Collection, 'columns' => ['07', …, '12'], 'year' => 2027, 'quarters' => [3, 4], 'unknown' => bool]
      */
-    public function country_status_partner_month(int $year = 2027, array $quarters = [3, 4])
+    public function country_status_partner_month(int $year = 2027, array $quarters = [3, 4], bool $unknown = false)
     {
         $deals = $this->withoutExcluded(CrmDeal::all());
         $deals = $this->scopeStatuses($deals);
         $deals = $this->deals_convert_currency($deals);
 
-        $deals->filter(fn($deal) => $deal->opportunity_RUB)->load(['crm_company.companyUf', 'dealUf']);
+        // сделка без суммы нужна только в режиме «неизвестные» и только на ранних стадиях
+        $is_open = fn($deal) => $unknown && in_array($deal->stage_name, static::UNKNOWN_STAGES, true);
+        $deals = $deals->filter(fn($deal) => $deal->opportunity_RUB || $is_open($deal));
+        $deals->load(['crm_company.companyUf', 'dealUf']);
 
         // колонки — месяцы выбранных кварталов, ключ квартала в формате поля Битрикса («2027q3»)
         $columns = [];
@@ -508,19 +521,31 @@ class DashboardDataService
 
         $matrix = [];
         foreach ($deals as $deal) {
-            if (!$deal->opportunity_RUB) continue;
-
             $quarter = $deal->dealUf?->uf_crm_1722255711522;
             $month = $deal->dealUf?->uf_crm_1736778153503;
-            if (!in_array($quarter, $quarter_keys, true)) continue;
-            if (!in_array($month, $columns, true)) continue;
-            // месяц должен лежать в квартале сделки: «2027q3» + «11» — ошибка ввода, не ноябрь 2027
-            if ((int) ceil((int) $month / 3) !== (int) substr($quarter, -1)) continue;
+
+            if (in_array($quarter, $quarter_keys, true)) {
+                if (in_array($month, $columns, true)) {
+                    // месяц должен лежать в квартале сделки: «2027q3» + «11» — ошибка ввода, не ноябрь 2027
+                    if ((int) ceil((int) $month / 3) !== (int) substr($quarter, -1)) continue;
+                } elseif ($is_open($deal) && static::isEmptyPlan($month)) {
+                    // квартал наш, месяц не выбран
+                    $month = static::UNKNOWN_COLUMN;
+                } else {
+                    continue;
+                }
+            } elseif ($is_open($deal) && static::isEmptyPlan($quarter)) {
+                // плановая дата не заполнена
+                $month = static::UNKNOWN_COLUMN;
+            } else {
+                continue;
+            }
 
             $country = $deal->crm_company?->companyUf?->uf_crm_1719404976291 ?: "Неизвестно";
             $status = $deal->stage_name;
-            $partner = trim((string) $deal->crm_company?->title) ?: "Не указан";
-            $client = trim((string) $deal->dealUf?->{$customer_field}) ?: "Не указан";
+            // в Битриксе названия бывают с HTML-сущностями («АО &quot;НИИК&quot;») — Blade экранировал бы их второй раз
+            $partner = trim(html_entity_decode((string) $deal->crm_company?->title, ENT_QUOTES)) ?: "Не указан";
+            $client = trim(html_entity_decode((string) $deal->dealUf?->{$customer_field}, ENT_QUOTES)) ?: "Не указан";
 
             $matrix[$country][$status][$partner][$client][$month] ??= ['deals' => [], 'amount' => 0];
             $matrix[$country][$status][$partner][$client][$month]['deals'][] = $deal;
@@ -540,7 +565,20 @@ class DashboardDataService
         }
         unset($by_status);
 
-        return ['matrix' => collect($matrix), 'columns' => $columns, 'year' => $year, 'quarters' => $quarters];
+        return ['matrix' => collect($matrix), 'columns' => $columns, 'year' => $year, 'quarters' => $quarters, 'unknown' => $unknown];
+    }
+
+    /**
+     * Плановый квартал или месяц не заполнен? В Битриксе пустое поле приходит как null, «» или «не выбрано»
+     *
+     * @param string|null $value
+     * @return bool
+     */
+    public static function isEmptyPlan(?string $value): bool
+    {
+        $value = mb_strtolower(trim((string) $value));
+
+        return $value === '' || $value === 'не выбрано';
     }
 
     public function status_country_month()

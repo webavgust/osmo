@@ -16,7 +16,8 @@
             </tr>
             </thead>
             @foreach($deals as $deal)
-                @continue(!$deal->opportunity_RUB)
+                {{-- нулевые сделки показывает только «3–4 квартал 2027» в режиме «Показать неизвестные» (show_zero) --}}
+                @continue(!$deal->opportunity_RUB && empty($show_zero))
                 <tr @class(["bg-light-warning" => $deal->currency_id !== $currency_slug])>
                     <td class="px-2  text-center">{{ $deal->id }}</td>
                     <td class=""><a href="https://osmoview.bitrix24.ru/crm/deal/details/{{ $deal->id }}/" target="_blank">{{ $deal->title }}</a></td>

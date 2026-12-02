@@ -22,7 +22,8 @@ class TblCountryStatusPartnerMonth extends Component
         $currency_target = Cache::get('dashboard_currency') ?? "RUB";
         $currency = CurrencyRepository::get($currency_target);
 
-        $data = $service->country_status_partner_month();
+        // переключатель «Показать неизвестные» в шапке блока — параметр unknown=1 в адресе страницы
+        $data = $service->country_status_partner_month(unknown: request()->boolean('unknown'));
 
         return view('components.bitrix.dashboard.tbl_country_status_partner__month', [
             'currency' => $currency,

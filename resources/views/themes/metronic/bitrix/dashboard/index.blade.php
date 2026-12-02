@@ -109,13 +109,21 @@
         </div>
 
         {{-- 3–4 кварталы 2027: страна → статус → партнёр → клиент помесячно, во всю ширину --}}
-        <div class="row g-4 mt-4">
+        <div class="row g-4 mt-4" id="partner_month">
             <div class="col-12">
                 <div class="card">
                     <div class="card-header min-h-auto pt-5 pb-0 border-bottom d-flex justify-content-between align-items-center">
                         <h4 class="mb-5">
                             <span class="card-label fw-bold text-gray-900">3–4 квартал 2027</span>
                         </h4>
+                        {{-- Lead, Research, Presentation без плановой даты и с нулевой суммой; состояние — unknown=1 в адресе --}}
+                        <div class="card-toolbar m-0 mb-5">
+                            <label class="form-check form-switch form-check-custom form-check-solid">
+                                <input class="form-check-input" type="checkbox" id="partner_month_unknown"
+                                       @checked(request()->boolean('unknown'))>
+                                <span class="form-check-label fw-semibold text-gray-700">Показать неизвестные</span>
+                            </label>
+                        </div>
                     </div>
                     <div class="card-body p-0 overflow-auto">
                         <x-bitrix.dashboard.tbl_country_status_partner__month/>
@@ -163,4 +171,15 @@
 
 @section('js')
     <script src="/assets/libs/tablesaw/dist/tablesaw.jquery.js"></script>
+    <script>
+        // «Показать неизвестные» в блоке «3–4 квартал 2027»: перезагрузка с unknown=1 и возврат к блоку
+        document.getElementById('partner_month_unknown')?.addEventListener('change', function () {
+            const url = new URL(window.location.href);
+            if (this.checked) url.searchParams.set('unknown', '1');
+            else url.searchParams.delete('unknown');
+            url.hash = 'partner_month';
+            body_block();
+            window.location.href = url.toString();
+        });
+    </script>
 @endsection

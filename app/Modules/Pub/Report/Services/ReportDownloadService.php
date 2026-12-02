@@ -1741,7 +1741,7 @@ class ReportDownloadService
             return $filename;
         }
 
-        $data = DashboardDataService::shared()->country_status_partner_month();
+        $data = DashboardDataService::shared()->country_status_partner_month(unknown: request()->boolean('unknown'));
         $columns = $data['columns'];
         $currency = Cache::get('dashboard_currency') ?? "RUB";
 
@@ -1756,7 +1756,8 @@ class ReportDownloadService
         $last = $col($total_col);
 
         $sheet->setCellValue('A1', 'Страны, статусы, партнёры и клиенты помесячно — '
-            . implode(' и ', $data['quarters']) . ' квартал ' . $data['year'] . ', ' . $currency);
+            . implode(' и ', $data['quarters']) . ' квартал ' . $data['year'] . ', ' . $currency
+            . ($data['unknown'] ? '; с неизвестными: Lead, Research, Presentation без даты и с нулевой суммой — в «Итого»' : ''));
         $sheet->mergeCells("A1:{$last}1");
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
 
@@ -1785,7 +1786,9 @@ class ReportDownloadService
         ]);
 
         $line = 5;
-        $column_total = array_fill_keys($columns, 0);
+        // ключ UNKNOWN_COLUMN — сделки без планового месяца («показать неизвестные»): только в «Итого»
+        $none = DashboardDataService::UNKNOWN_COLUMN;
+        $column_total = array_fill_keys([...$columns, $none], 0);
         $subtotal_lines = [];
 
         // объединить ячейку уровня по высоте группы
@@ -1795,7 +1798,7 @@ class ReportDownloadService
 
         foreach ($data['matrix'] as $country => $by_status) {
             $country_from = $line;
-            $subtotal = array_fill_keys($columns, 0);
+            $subtotal = array_fill_keys([...$columns, $none], 0);
             $sheet->setCellValue("A{$line}", $country);
 
             foreach ($by_status as $status => $by_partner) {
@@ -1816,6 +1819,12 @@ class ReportDownloadService
                             $row_total += $amount;
                             $subtotal[$column] += $amount;
                             $column_total[$column] += $amount;
+                        }
+                        if (!empty($by_month[$none])) {
+                            $amount = round($by_month[$none]['amount']);
+                            $row_total += $amount;
+                            $subtotal[$none] += $amount;
+                            $column_total[$none] += $amount;
                         }
                         $sheet->setCellValue($last . $line, $row_total);
                         $line++;
@@ -1854,6 +1863,8 @@ class ReportDownloadService
             ->setVertical(\PhpOffice\PhpSpreadsheet\Style\Alignment::VERTICAL_TOP)->setWrapText(true);
         $sheet->getStyle("A5:B{$line}")->getFont()->setBold(true);
         $sheet->getStyle($col($first_month) . "5:{$last}{$line}")->getNumberFormat()->setFormatCode('#,##0;-#,##0;');
+        // в «Итого» ноль виден: строка клиента с нулевыми сделками — «0», а не пустая ячейка
+        $sheet->getStyle("{$last}5:{$last}{$line}")->getNumberFormat()->setFormatCode('#,##0');
         foreach ($subtotal_lines as $sub) {
             $sheet->getStyle("B{$sub}:{$last}{$sub}")->applyFromArray([
                 'font' => ['bold' => true],
