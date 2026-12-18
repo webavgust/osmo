@@ -3,41 +3,32 @@
 namespace App\Modules\Bitrix\Sync\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Bitrix\Sync\Exceptions\SyncConfirmException;
+use App\Modules\Bitrix\Sync\Exceptions\SyncException;
+use App\Modules\Bitrix\Sync\Services\SyncWriter;
 use App\Modules\Pub\Constant\ConstantService;
-use App\Modules\Pub\Constant\Models\Constant;
 use Illuminate\Http\Request as HttpRequest;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Str;
 
 
 class ApiSyncController extends Controller
 {
-    public function refresh(string $table, HttpRequest $request)
+    /**
+     * Заменить данные таблицы зеркала Битрикс24 вставленным дампом (patch v54)
+     *
+     * @param string $table
+     * @param HttpRequest $request data — дамп, confirmed — согласие на уменьшение числа строк
+     * @param SyncWriter $writer
+     * @return array result: success, error или confirm (нужно подтверждение, данные не тронуты)
+     */
+    public function refresh(string $table, HttpRequest $request, SyncWriter $writer)
     {
-        $request->validate(['data' => 'string|required']);
-        $query = $request->input('data');
-        $query = Str::replace('\n', '', $query);
-//        dd($query);
-        if (!str_contains($query, $table)) return ['result' => 'error', 'answer' => 'Неправильный SQL-запрос'];
-
-        $query = Str::replace('complete_dump', '', $query);
-        $arQueries = collect(explode(");", $query))->map(function ($query) {
-            return trim($query);
-        });
         try {
-            DB::connection('bitrix')->table($table)->truncate();
-            $arQueries->each(function ($query) {
-                if(!$query) return;
-                $query  .= ');';
-
-                DB::connection('bitrix')->insert($query);
-            });
-            DB::connection('bitrix')->commit();
-        } catch (\Exception $e) {
-            DB::rollBack();
-            throw $e; // или обработайте ошибку по-другому
+            $count = $writer->replace($table, (string) $request->input('data'), $request->boolean('confirmed'));
+        } catch (SyncConfirmException $e) {
+            return ['result' => 'confirm', 'answer' => $e->getMessage()];
+        } catch (SyncException $e) {
+            return ['result' => 'error', 'answer' => $e->getMessage()];
         }
-        $count = DB::connection('bitrix')->table($table)->count();
 
         ConstantService::setBitrixSyncTime($table, now());
 

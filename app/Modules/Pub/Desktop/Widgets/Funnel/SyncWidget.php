@@ -61,7 +61,8 @@ class SyncWidget extends Widget
 
     public static function sourceUrl(array $settings): ?string
     {
-        return route('sync.index');
+        // страница открыта только с правом bitrix_sync (patch v54)
+        return auth()->user()?->can('bitrix_sync') ? route('sync.index') : null;
     }
 
     public function sample(array $settings, DesktopContext $ctx): array
